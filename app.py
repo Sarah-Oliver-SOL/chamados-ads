@@ -20,29 +20,32 @@ def inicio():
 
 @app.post("/chamados")
 def create_chamado():
+    """Cadastra um novo chamado"""
     
     global proximo_id
 
     chamado =  request.get_json()
     chamado ["id"] = proximo_id
+    chamado ["status"] = "aberto"
+
     chamados.append(chamado)
     proximo_id +=1
 
-    return {
-        "mensage": "Chamado criado",
-        "chamado": chamado
-    }, 200
+    return chamado, 201
 
 @app.get("/chamados")
 def get_chamados():
-    global chamados
-    return chamados
+    """Retorna todos os chamados cadastrados"""
+
+    return chamados, 200
+
 
 @app.get("/chamados/<int:chamado_id>")
 def get_chamado_by_id(chamado_id):
     """Retorna o chamado que tem id == chamado_id"""
-    return{
-        "id": chamado_id,
-        "titulo": "Impressora com problema",
-        "status": "aberto"
-    }
+    
+    for chamado in chamados:
+        if chamado["id"] == chamado_id:
+            return chamado, 200
+
+    return{"message": "Chamado não encontrado"}, 404
