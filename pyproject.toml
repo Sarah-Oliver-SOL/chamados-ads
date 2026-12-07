@@ -3,5 +3,6 @@ name = "programacao-para-web"
 version = "0.1.0"
 requires-python = ">=3.13.7"
 dependencies = [
+    "flasgger>=0.9.7.1",
     "flask>=3.1.3",
 ]
