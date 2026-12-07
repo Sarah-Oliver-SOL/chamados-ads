@@ -4,7 +4,6 @@
 - **Autora:** Sarah Oliveira Lucas Diógenes
 - **Disciplina:** Programação para Web
 - **Atividade:** Semana 03 — CRUD e documentação da API
-- **Data dos testes:** 07/12/2026
 
 ## Objetivo
 
