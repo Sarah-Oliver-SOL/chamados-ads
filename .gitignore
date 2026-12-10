@@ -180,3 +180,6 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 ADS0021.code-workspace
+
+# Banco de dados local
+instance/

@@ -1,8 +1,18 @@
-from flask import Flask, request
+from flask import Flask, request, jsonify
 from flasgger import Swagger
+
+from pathlib import Path
+from db import init_app, get_db
 
 #Criando a aplicação Flask, ou seja, nossa API
 app = Flask(__name__)
+
+#Criando uma pasta para salvar o banco de dados
+Path("instance").mkdir(parents=True, exist_ok=True)
+#Colocando o nome da pasta + arquivo de bd no config["DATASET"]
+app.config["DATABASE"] = str(Path("instance") / "chamados.sqlite")
+#Inicializando a aplicação registrando o banco de dados
+init_app(app)
 
 #Criando a documentação automática da API
 swagger = Swagger (app, template={
@@ -14,11 +24,15 @@ swagger = Swagger (app, template={
     }
 })
 
-"""VARIÁVEIS"""
-
-chamados = []
-proximo_id = 1
-
+def validar_dados(dados, campos):
+    if not isinstance(dados, dict):
+        return "Envie um objeto JSON"
+    for campo in campos:
+        valor = dados.get(campo, None)
+        if not isinstance(valor, str) or not valor.strip():
+            return f"O campo '{campo}' está vazio. Por favor, preencha-o corretamente."
+    return None
+    
 """
 ROTAS DA APLICAÇÃO
 """
@@ -74,18 +88,34 @@ def create_chamado():
     responses:
       201:
         description: Chamado cadastrado com sucesso
+      400:
+        description: Dados inválidos ou campos obrigatórios não preenchidos
     """
     
-    global proximo_id
+    dados =  request.get_json()
 
-    chamado =  request.get_json()
-    chamado ["id"] = proximo_id
-    chamado ["status"] = "aberto"
+    #Validando os dados recebidos
+    erro = validar_dados(dados, ["titulo", "descricao", "solicitante", "prioridade"])
 
-    chamados.append(chamado)
-    proximo_id +=1
+    if erro:
+        return {"mensagem": erro}, 400
 
-    return chamado, 201
+    #Salvando no banco de dados
+    db = get_db()
+
+    with db:
+        cursor = db.execute(
+            "INSERT INTO chamados (titulo, descricao, solicitante, prioridade)" 
+            "VALUES (?, ?, ?, ?)",
+            (dados["titulo"].strip(), dados["descricao"].strip(), dados["solicitante"].strip(), dados["prioridade"].strip())
+        )
+
+    chamado = db.execute("SELECT * FROM chamados WHERE id = ?", (cursor.lastrowid,)).fetchone()
+
+    return {
+        "mensagem": "Chamado criado",
+        "chamado": dict(chamado)
+    },201
 
 @app.get("/chamados")
 def read_chamados():
@@ -101,8 +131,19 @@ def read_chamados():
         description: Lista de chamados cadastrados ou lista vazia
     """
 
-    return chamados, 200
+    # Conectando ao banco de dados
+    db = get_db()
 
+    # Consultando todos os chamados cadastrados
+    chamados = db.execute("SELECT * FROM chamados").fetchall()
+
+    # Convertendo os registros em dicionários
+    lista = []
+
+    for chamado in chamados:
+        lista.append(dict(chamado))
+
+    return lista, 200
 
 @app.get("/chamados/<int:chamado_id>")
 def read_chamado(chamado_id):
@@ -126,11 +167,17 @@ def read_chamado(chamado_id):
         description: Chamado não encontrado
     """
     
-    for chamado in chamados:
-        if chamado["id"] == chamado_id:
-            return chamado, 200
+    # Conectando ao banco de dados
+    db = get_db()
 
-    return{"mensagem": "Chamado não encontrado"}, 404
+    # Consultando o chamado pelo identificador
+    chamado = db.execute("SELECT * FROM chamados WHERE id = ?", (chamado_id,)).fetchone()
+
+    # Verificando se o chamado existe
+    if chamado is None:
+        return {"mensagem": "Chamado não encontrado"}, 404
+
+    return dict(chamado), 200
 
 @app.put("/chamados/<int:chamado_id>")
 def update_chamado(chamado_id):
@@ -174,20 +221,41 @@ def update_chamado(chamado_id):
     responses:
       200:
         description: Chamado atualizado com sucesso
+      400:
+        description: Dados inválidos
       404:
         description: Chamado não encontrado
     """
     
-    for indice, chamado in enumerate(chamados):
-        if chamado["id"] == chamado_id:
-            dados = request.get_json()
+    dados = request.get_json()
 
-            dados["id"] = chamado_id
-            chamados[indice] = dados
+    # Validando os dados recebidos
+    erro = validar_dados(dados,["titulo", "descricao", "solicitante", "status", "prioridade"])
 
-            return dados, 200
+    if erro:
+        return {"mensagem": erro}, 400
 
-    return {"mensagem": "Chamado não encontrado"}, 404
+    # Conectando ao banco de dados
+    db = get_db()
+
+    # Atualizando o chamado no banco de dados
+    with db:
+        cursor = db.execute(
+          "UPDATE chamados "
+          "SET titulo = ?, descricao = ?, solicitante = ?, "
+          "status = ?, prioridade = ? "
+          "WHERE id = ?",
+          (dados["titulo"].strip(),dados["descricao"].strip(),dados["solicitante"].strip(),dados["status"].strip(),dados["prioridade"].strip(),chamado_id)
+        )
+
+    # Verificando se o chamado existe
+    if cursor.rowcount == 0:
+        return {"mensagem": "Chamado não encontrado"}, 404
+
+    # Consultando o chamado atualizado
+    chamado = db.execute("SELECT * FROM chamados WHERE id = ?",(chamado_id,)).fetchone()
+
+    return dict(chamado), 200
 
 @app.delete("/chamados/<int:chamado_id>")
 def delete_chamado(chamado_id):
@@ -209,11 +277,18 @@ def delete_chamado(chamado_id):
         description: Chamado não encontrado
     """
 
-    for indice, chamado in enumerate(chamados):
-        if chamado["id"] == chamado_id:
+    # Conectando ao banco de dados
+    db = get_db()
 
-            chamados.pop(indice)
-            
-            return "", 204
+    # Excluindo o chamado do banco de dados
+    with db:
+        cursor = db.execute(
+            "DELETE FROM chamados WHERE id = ?",
+            (chamado_id,)
+        )
 
-    return {"mensagem": "Chamado não encontrado"}, 404
+    # Verificando se o chamado existe
+    if cursor.rowcount == 0:
+        return {"mensagem": "Chamado não encontrado"}, 404
+
+    return "", 204
